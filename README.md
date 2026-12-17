@@ -3,7 +3,7 @@
 An iPhone and iPad home screen widget, built with [Scriptable](https://scriptable.app), that shows your Up Next and upcoming episodes and movies. It reads your watch history from [MDBList](https://mdblist.com) and gets schedules, release dates and artwork from [TMDB](https://www.themoviedb.org).
 
 <p align="center">
-  <img src="screenshots/screen_1.png" alt="Movies and shows agenda widget" width="400">
+  <img src="screenshots/screen_1.png" alt="Movies and shows agenda widget" width="600">
 </p>
 
 
