@@ -37,7 +37,7 @@ const SHOWS = [
   // from the list's address on mdblist.com/lists/
 ];
 const UPNEXT_MAX_LARGE = 2, UPNEXT_MAX_XL = 3, UPNEXT_MAX_FULL = 5, UPNEXT_MAX_LOCK = 2;
-const HORIZON_DAYS = 182;
+const HORIZON_DAYS = 91;
 const COLORS = { show: "#0A84FF", movie: "#FF9F0A" };
 const TAG_RED = "#FF453A", BASE = "#1C1C1E", CARD = "#2C2C2E";
 const ROW_W = 340, ROW_H = 46, GAP = 6, HERO_H = Math.round(1.6 * ROW_H), HEAD = 24, NOTE = 22, PAD = 16, TOP = 20, RADIUS = 7;
