@@ -1,8 +1,8 @@
 /*
- * Movies and shows agenda (Scriptable)
- * Up Next from your MDBList history; upcoming episodes and movies from TMDB.
- * Run it, or tap a widget set to "Run Script", for the full list and MENU.
- * Widget Parameter: pick one under MENU > Select widget view.
+ * Movies and shows agenda Scriptable widget for iOS/iPadOS
+ * An iPhone and iPad home screen widget, built with Scriptable, that shows your Up Next and upcoming episodes and movies. 
+ * It reads your watch history from MDBList and gets schedules, release dates and artwork from TMDB.
+ * Visit for more: https://github.com/rahmansunbeam/ioswidget-for-movies-shows
  */
 
 const TITLE = "Movies and shows agenda";
