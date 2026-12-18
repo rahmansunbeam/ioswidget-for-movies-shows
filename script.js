@@ -40,7 +40,7 @@ const UPNEXT_MAX_LARGE = 2, UPNEXT_MAX_XL = 3, UPNEXT_MAX_FULL = 5, UPNEXT_MAX_L
 const HORIZON_DAYS = 91;
 const COLORS = { show: "#0A84FF", movie: "#FF9F0A" };
 const TAG_RED = "#FF453A", BASE = "#1C1C1E", CARD = "#2C2C2E";
-const ROW_W = 340, ROW_H = 46, GAP = 6, HERO_H = Math.round(1.6 * ROW_H), HEAD = 24, NOTE = 22, PAD = 16, TOP = 20, RADIUS = 7;
+const ROW_W = 340, ROW_H = 46, GAP = 6, HERO_H = Math.round(1.6 * ROW_H), HEAD = 24, PAD = 16, TOP = 20, RADIUS = 7;
 const FOCUS = 0.38, PILL_H = 22, PILL_PAD = 6;
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const EMPTY = "Nothing to watch 😫";
@@ -60,19 +60,19 @@ for (const d of [DIR, IMG]) if (!fm.fileExists(d)) fm.createDirectory(d, true);
 const PILL_FILE = fm.joinPath(DIR, "pill-widths");
 let pillWidths = {};
 try { if (fm.fileExists(PILL_FILE)) pillWidths = JSON.parse(fm.readString(PILL_FILE)); } catch (e) {}
+const pillCap = () => Math.ceil(Math.max(pillWidths.Tomorrow || 0, pillWidths["999+ left"] || 0));
 const pillSize = t => {
   if (!pillWidths.Tomorrow) return 0;
-  const cap = Math.ceil(pillWidths.Tomorrow);
-  return Math.min(cap, Math.ceil(pillWidths[t] || cap)) + 2 * PILL_PAD;
+  const cap = pillCap();
+  return Math.max(Math.ceil(pillWidths["10 left"] || 0), Math.min(cap, Math.ceil(pillWidths[t] || cap))) + 2 * PILL_PAD;
 };
 const keyOf = n => Keychain.contains(`showcal.${n}`) ? Keychain.get(`showcal.${n}`) : "";
 const readJSON = p => { try { return fm.fileExists(p) ? JSON.parse(fm.readString(p)) : null; } catch (e) { return null; } };
 function clearCache() {
-  fm.listContents(DIR).filter(f => f.endsWith(".json")).forEach(f => fm.remove(fm.joinPath(DIR, f)));
-  for (const f of fm.listContents(IMG)) {
-    const p = fm.joinPath(IMG, f);
-    if (Date.now() - fm.modificationDate(p).getTime() > 30 * DAY) fm.remove(p);
-  }
+  fm.remove(DIR);
+  fm.createDirectory(IMG, true);
+  pillWidths = {};
+  down.clear();
 }
 
 async function cached(k, maxAge, fn) {
@@ -84,7 +84,7 @@ async function cached(k, maxAge, fn) {
     fm.writeString(p, JSON.stringify({ t: Date.now(), data }));
     return data;
   } catch (e) {
-    if (c) return c.data;
+    if (c && Date.now() - c.t < 14 * DAY) return c.data;
     throw e;
   }
 }
@@ -171,6 +171,11 @@ async function loadTitles(history) {
   });
 }
 
+const upNextOrder = () => cached("upnext", 30 * MIN, async () => {
+  const d = await mdb("/upnext", { limit: 100 });
+  return (Array.isArray(d) ? d : d.shows || d.items || []).map(x => idKeys(ids(x.show || x)));
+});
+
 async function tmdbInfo(it) {
   return cached(`tmdb_${it.type}_${it.tmdb || it.imdb || it.tvdb}`, 7 * DAY, async () => {
     const kind = it.type === "movie" ? "movie" : "tv";
@@ -202,11 +207,12 @@ async function showData(it) {
 }
 
 function airedEps(sd) {
-  const out = [];
-  if (!sd.last) return out;
+  const out = [], since = sd.upcoming.filter(e => e.at <= Date.now()).pop();
+  const last = since && (!sd.last || code(since) > code(sd.last)) ? since : sd.last;
+  if (!last) return out;
   for (const x of sd.seasons) {
-    if (x.n > sd.last.s) break;
-    for (let e = 1; e <= (x.n === sd.last.s ? sd.last.e : x.c); e++) out.push({ s: x.n, e });
+    if (x.n > last.s) break;
+    for (let e = 1; e <= (x.n === last.s ? last.e : x.c); e++) out.push({ s: x.n, e });
   }
   return out;
 }
@@ -246,7 +252,7 @@ const dayHead = k => ({ head: fmt(k, "EEEE d MMM"), color: k === startOfDay(Date
 async function source(kind, type, value, today, until, history) {
   if (type === "category") [type, value] = [value, ""];
   const tv = kind === "tv", iso = ms => new Date(ms).toISOString().slice(0, 10);
-  const lookup = fn => cached(`tmdb_lookup_${kind}_${type}_${value}`, 30 * DAY, fn);
+  const lookup = fn => cached(`tmdb_lookup_${kind}_${type}_${value}`, 7 * DAY, fn);
   const list = r => (r.results || r || []).map(m => ({ id: m.id, title: m.title || m.name, pop: m.popularity || 0 }));
   const window = first => tv
     ? [{ [`${first ? "first_" : ""}air_date.gte`]: iso(today), [`${first ? "first_" : ""}air_date.lte`]: iso(until) }]
@@ -315,16 +321,20 @@ async function collect() {
       (c, sd) => sd.upcoming.some(e => e.at >= today && e.at <= until) && shows.push({ it: it(c), sd }));
   }
   const upnext = [], episodes = [], upcoming = [];
+  const rank = new Map();
+  (await upNextOrder().catch(e => { log(`upnext: ${e}`); return []; }))
+    .forEach((ks, i) => ks.forEach(k => rank.has(k) || rank.set(k, i)));
+  const pos = it => idKeys(it).map(k => rank.get(k)).find(i => i != null);
 
   for (const { it, sd } of shows) {
-    const title = sd.name || it.title;
     const w = idKeys(it).map(k => watched[k]).find(Boolean);
+    const title = sd.name || it.title;
     if (w) {
       const seen = new Set(w.eps), last = Math.max(...w.eps);
       const aired = airedEps(sd), left = aired.filter(e => code(e) > last && !seen.has(code(e)));
       if (left.length) upnext.push({
-        it, title, kind: "show", at: w.at, sub: SxE(left[0]), progress: 1 - left.length / aired.length,
-        tag: left[0].e === 1 ? "Premiere" : "", right: left.length > 1 ? `${left.length} left` : "",
+        it, title, kind: "show", sub: SxE(left[0]), progress: 1 - left.length / aired.length,
+        tag: left[0].e === 1 ? "Premiere" : "", right: left.length > 999 ? "999+ left" : `${left.length} left`,
       });
     }
     const lastSeason = (sd.seasons[sd.seasons.length - 1] || {}).n;
@@ -371,20 +381,13 @@ async function collect() {
       (c, d) => add({ type: "movie", tmdb: c.id, title: c.title }, c.id, c.title, d));
   }
 
-  upnext.sort((a, b) => b.at - a.at);
   upcoming.sort((a, b) => a.at - b.at);
-  return { upnext, upcoming };
+  return { upnext: upnext.filter(r => pos(r.it) != null).sort((a, b) => pos(a.it) - pos(b.it)), upcoming };
 }
 
-async function loadView(only) {
-  const data = await collect();
-  if (only) data.upcoming = data.upcoming.filter(r => r.kind === (only === "movies" ? "movie" : "show"));
-  return data;
-}
-
-function parseView(param, fallback) {
+function parseView(param) {
   const v = VIEWS.find(([k]) => k === param.trim().toUpperCase());
-  return { mode: fallback, only: null, ...(v && v[2]) };
+  return { mode: null, only: null, ...(v && v[2]) };
 }
 
 let web = null;
@@ -602,10 +605,14 @@ async function buildWidget(family, param) {
   if (!keyOf("mdblist")) { note("Run this script in Scriptable to set it up."); return w; }
 
   const large = family === "large" || family === "extraLarge";
-  const { mode, only } = parseView(param, large ? "both" : "upnext");
+  const view = parseView(param);
+  let mode = view.mode || (large ? "both" : "upnext");
   let data;
-  try { data = await loadView(only); }
+  try { data = await collect(); }
   catch (e) { note(`Data unavailable\n${e.message || e}`); return w; }
+  if (view.only) data.upcoming = data.upcoming.filter(r => r.kind === (view.only === "movies" ? "movie" : "show"));
+  if (view.mode === "upnext") data.upcoming = [];
+  else if (!data.upnext.length) mode = "upcoming";
 
   const tops = mode === "upcoming" ? [] : data.upnext;
   if (family.startsWith("accessory")) {
@@ -672,7 +679,6 @@ async function buildWidget(family, param) {
   };
   const fillUpNext = (c, first = true) => {
     c.add(first ? { head: "UP NEXT" } : { gap: HEAD }, HEAD);
-    if (first && !ups.length) c.add({ note: EMPTY }, NOTE);
     for (let n = 0; n < max && ups.length && c.fits(c.rowH()); n++) c.row(ups.shift());
     c.upEnd = c.plan.length;
   };
@@ -688,7 +694,7 @@ async function buildWidget(family, param) {
     }
   };
 
-  const cols = [column(family === "extraLarge")];
+  const cols = [column(family === "extraLarge" && mode !== "upcoming")];
   if (family === "extraLarge") {
     cols.push(column(false));
     if (mode === "upnext") { fillUpNext(cols[0]); fillUpNext(cols[1], false); }
@@ -727,7 +733,6 @@ async function buildWidget(family, param) {
   const render = (box, plan) => {
     plan.forEach((p, i) => {
       if (p.gap) box.addSpacer(p.gap);
-      else if (p.note) { addText(box, p.note, Font.systemFont(13), Color.gray()); box.addSpacer(6); }
       else if (p.head) {
         if (p.pre) box.addSpacer(p.pre);
         addText(box, p.head, Font.semiboldSystemFont(14), p.color || Color.gray());
@@ -738,7 +743,7 @@ async function buildWidget(family, param) {
     });
     box.addSpacer();
   };
-  if (!rows.length && mode === "upcoming") { note(EMPTY); return w; }
+  if (!rows.length) { note(EMPTY); return w; }
   if (cols.length === 1) { render(w, cols[0].plan); return w; }
   const wrap = w.addStack();
   wrap.layoutHorizontally(); wrap.topAlignContent();
@@ -753,6 +758,7 @@ async function buildWidget(family, param) {
 }
 
 async function askKeys(force) {
+  let changed = false;
   for (const [n, label] of [["mdblist", "MDBList"], ["tmdb", "TMDB"]]) {
     if (!force && keyOf(n)) continue;
     const a = new Alert();
@@ -760,25 +766,17 @@ async function askKeys(force) {
     a.message = keyOf(n) ? "Leave empty to keep the saved key." : "";
     a.addSecureTextField("Paste your key", "");
     a.addAction("Save"); a.addCancelAction("Keep current");
-    if (await a.presentAlert() === 0 && a.textFieldValue(0).trim())
-      Keychain.set(`showcal.${n}`, a.textFieldValue(0).trim());
+    if (await a.presentAlert() !== 0 || !a.textFieldValue(0).trim()) continue;
+    Keychain.set(`showcal.${n}`, a.textFieldValue(0).trim());
+    changed = true;
   }
+  return changed;
 }
 
 async function check() {
-  const test = async (label, fn) => {
-    try { return `${label}: ${await fn()}`; } catch (e) { return `${label}: ${e.message || e}`; }
-  };
-  const lines = [
-    await test("MDBList", async () => { await mdb("/sync/watched", { limit: 1 }); return "connected"; }),
-    await test("TMDB", async () => { await tmdb("/configuration"); return "connected"; }),
-  ];
-  try {
-    const d = await collect();
-    const movies = d.upcoming.filter(r => r.kind === "movie").length;
-    lines.push(`${d.upnext.length} shows in progress`, `${d.upcoming.length - movies} upcoming episodes`, `${movies} upcoming movies`);
-  } catch (e) { lines.push(`Data: ${e.message || e}`); }
-  return lines;
+  down.clear();
+  const test = (label, fn) => fn().then(() => `${label}: connected`, e => `${label}: ${e.message || e}`);
+  return [await test("MDBList", () => mdb("/upnext", { limit: 1 })), await test("TMDB", () => tmdb("/configuration"))];
 }
 
 const hashOf = t => ([...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7) >>> 0).toString(36);
@@ -802,10 +800,10 @@ async function rowCard(r, hero) {
     text("★".repeat(5 - full), 56 + full * 12.4, 25, 80, Font.systemFont(12), new Color("#FFFFFF", 0.3));
   }
   text(r.fit.sub, 18, subY, w - 6 - tagW, Font.systemFont(13), new Color("#FFFFFF", 0.8));
-  if (r.tag) {
+  if (r.fit.tag) {
     const x = 22 + r.fit.subW;
     text("|", x, subY, 12, Font.systemFont(13), new Color("#FFFFFF", 0.8));
-    text(r.tag, x + 10, subY, 160, new Font("HelveticaNeue-BoldItalic", 13), new Color(TAG_RED));
+    text(r.fit.tag, x + 10, subY, w - x - 10, new Font("HelveticaNeue-BoldItalic", 13), new Color(TAG_RED));
   }
   if (r.right) {
     const y = (ROW_H - PILL_H) / 2;
@@ -885,7 +883,7 @@ async function fullPage() {
       else days.push({ id: k, ...dayHead(k), rows: [r] });
     }
     if (!pillWidths[inDays(HORIZON_DAYS)]) {
-      const labels = ["Today", "Tomorrow", ...Array.from({ length: 998 }, (_, i) => `${i + 2} left`),
+      const labels = ["Today", "Tomorrow", "999+ left", ...Array.from({ length: 999 }, (_, i) => `${i + 1} left`),
         ...Array.from({ length: HORIZON_DAYS - 1 }, (_, i) => inDays(i + 2))];
       const widths = await measure(labels.map(t => [t, "600 12px -apple-system", 1e4]));
       pillWidths = Object.fromEntries(labels.map((t, i) => [t, widths[i][1]]));
@@ -895,12 +893,19 @@ async function fullPage() {
     const m = await measure(all.flatMap(r => {
       const max = ROW_W - 26 - (r.right ? pillSize(r.right) + 8 : 0);
       return [[r.title, "600 15px -apple-system", max], [r.sub, "13px -apple-system", max],
-        [r.right || "", "600 12px -apple-system", Math.ceil(pillWidths.Tomorrow)]];
+        [r.right || "", "600 12px -apple-system", pillCap()]];
     }));
     all.forEach((r, i) => r.fit = { title: m[3 * i][0], sub: m[3 * i + 1][0], subW: m[3 * i + 1][1], right: m[3 * i + 2][0] });
+    const room = r => ROW_W - 40 - (r.right ? pillSize(r.right) + 8 : 0) - r.fit.subW;
+    const tagged = all.filter(r => r.tag && room(r) >= 20);
+    const tags = await measure(tagged.map(r => [r.tag, "italic 700 13px 'Helvetica Neue'", room(r)]));
+    tagged.forEach((r, i) => r.fit.tag = tags[i][0]);
     (await pool(all, 4, r => rowCard(r, r.hero))).forEach((img, i) => all[i].card = img);
     const keep = new Set(all.map(r => r.cardFile));
-    for (const f of fm.listContents(IMG)) if (f.startsWith("card_") && !keep.has(fm.joinPath(IMG, f))) fm.remove(fm.joinPath(IMG, f));
+    for (const f of fm.listContents(IMG)) {
+      const p = fm.joinPath(IMG, f);
+      if (f.startsWith("card_") ? !keep.has(p) : Date.now() - fm.modificationDate(p) > 14 * DAY) fm.remove(p);
+    }
   };
 
   const tableRow = (height, color, onSelect) => {
@@ -947,7 +952,7 @@ async function fullPage() {
 
     header("MENU", menuOpen, () => { menuOpen = !menuOpen; info = []; views = false; draw(); });
     if (menuOpen) {
-      option("Change keys", () => { askKeys(true).then(load).then(draw); });
+      option("Change keys", () => { askKeys(true).then(c => { if (c) clearCache(); return load(); }).then(draw); });
       option("Check connection", run("Checking…", check));
       option("Refresh all data", run("Refreshing…", async () => { clearCache(); await load(); return ["Data refreshed"]; }));
       option("Select widget view", () => { views = !views; info = []; draw(); }, undefined, views ? "▼" : "▶");
