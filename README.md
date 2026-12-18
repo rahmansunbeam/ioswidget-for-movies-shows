@@ -6,7 +6,16 @@ An iPhone and iPad home screen widget, built with [Scriptable](https://scriptabl
   <img src="screenshots/screen_1.png" alt="Movies and shows agenda widget" width="600">
 </p>
 
+## Features
 
+- Up Next: the next unwatched episode of every show you are watching, with a progress bar
+- Upcoming agenda: episodes and movies grouped by day, up to 6 months ahead
+- Movies: theatrical and digital dates, with the platform when TMDB lists one
+- Tags: Premiere, Finale, Series finale, Brand new show, Full season
+- Same-day episode drops merged into one row (S02E01–E06)
+- IMDb ratings on featured rows
+- Optional discovery of extra movies and shows: popular, trending, anticipated, or by genre, studio, keyword, language or MDBList list. Check the script for more options
+- Posters can be turned off (`POSTERS=false`) if you use the transparent theme.
 ## Installation
 
 1. Install [Scriptable](https://apps.apple.com/app/scriptable/id1405459188) from the App Store.
@@ -46,13 +55,13 @@ Tapping the widget or the Scriptable play button opens the full-screen view.
 - **Refresh all data:** clears saved data and downloads everything again
 - **Select widget view:** lists the view and tap to copy the category
 
-## Features
+## Gotchas
 
-- Up Next: the next unwatched episode of every show you are watching, with a progress bar
-- Upcoming agenda: episodes and movies grouped by day, up to 6 months ahead
-- Movies: theatrical and digital dates, with the platform when TMDB lists one
-- Tags: Premiere, Finale, Series finale, Brand new show, Full season
-- Same-day episode drops merged into one row (S02E01–E06)
-- IMDb ratings on featured rows
-- Optional discovery of extra movies and shows: popular, trending, anticipated, or by genre, studio, keyword, language or MDBList list. Check the script for more options
-- Posters can be turned off (`POSTERS=false`) if you use the transparent theme.
+- The full screen view is not an app, so a lot of iOS/iPadOS features are not available like split view, orientation change etc.
+- iOS/iPadOS decides when widgets refresh, usually every 30 to 60 minutes
+- Up Next only lists aired episodes. Once you are caught up, a show moves to the upcoming agenda until its next episode airs
+- TMDB often has no release date until a few weeks before release
+- Studio and keyword names use TMDB's first search match, so a generic name can pick the wrong one. TV studios are production companies, not channels
+- Each `SHOWS` entry adds every upcoming episode of each show, so large numbers can fill the agenda quickly
+- MDBList's free tier has a daily request limit. Each discovery category you turn on adds more TMDB calls.
+- Your API keys live only in the iOS Keychain, never in the script, so the file is safe to share.
